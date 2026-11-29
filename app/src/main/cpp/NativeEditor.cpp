@@ -1,5 +1,6 @@
 #include "NativeEditor.h"
 #include "NativeOverlay.h"
+#include "OperatorDragTargets.h"
 
 #include <GLES3/gl3.h>
 
@@ -1132,7 +1133,7 @@ struct OpSurface {
                     if(bank==Wave::TextureCustom){
                         const int row=std::clamp(static_cast<int>(
                             (y-plot.y)/std::max(1.0f,plot.h)*5.0f),0,4);
-                        drag=-100-row;
+                        drag=operator_drag::texture(row);
                         return move(x,y);
                     }
                     return true;
@@ -1145,7 +1146,7 @@ struct OpSurface {
                     const int col=std::clamp(static_cast<int>((x-plot.x)/plot.w*8),0,7);
                     const float relativeY=y-plot.y+harmonicScroll[op][harmonicView==2?1:0];
                     const int row=std::clamp(static_cast<int>(relativeY/harmonicRowHeight()),0,7);
-                    drag=-50-(row*8+col);return move(x,y);
+                    drag=operator_drag::harmonic(row*8+col);return move(x,y);
                 }
             }
         }
@@ -1194,8 +1195,8 @@ struct OpSurface {
         drag=-2;return true;
     }
     bool move(float x,float y){
-        if(drag<=-100&&drag>=-104){
-            const int param=-100-drag;
+        if(operator_drag::isTexture(drag)){
+            const int param=operator_drag::textureIndex(drag);
             const auto r=rect(11);
             const float barX=r.x+std::min(100.0f,r.w*.32f);
             const float barW=std::max(20.0f,r.x+r.w-barX-13.0f);
@@ -1210,8 +1211,8 @@ struct OpSurface {
             if(std::fabs(x-downX)+std::fabs(y-downY)>13)moved=true;
             return true;
         }
-        if(drag<=-50){
-            const int i=-drag-50,row=i/8;auto r=rect(11);
+        if(operator_drag::isHarmonic(drag)){
+            const int i=operator_drag::harmonicIndex(drag),row=i/8;auto r=rect(11);
             const float h=harmonicRowHeight();
             const float top=r.y+row*h-harmonicScroll[op][harmonicView==2?1:0];
             const float amount=std::clamp(
@@ -1229,7 +1230,7 @@ struct OpSurface {
             changed=ProjectCore::instance().setSelectedOperatorRandomPhaseDegrees(op,degrees)||changed;
             return true;
         }
-        if(drag<=-10){
+        if(drag==-10||drag==-11){
             auto r=rect(drag==-10?5:6);
             float v=std::clamp((x-r.x-r.w*.34f)/(r.w*.60f),0.0f,1.0f);
             changed=ProjectCore::instance().setSelectedOperatorParam(op,drag==-10?OperatorParam::Level:OperatorParam::Detune,
