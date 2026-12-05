@@ -714,7 +714,7 @@ void serviceDocumentResult(NativeState& state){
         }catch(...){
             return;
         }
-        if(!std::isfinite(entered)||op<0||op>=6)return;
+        if(!std::isfinite(entered)||op<0||op>=static_cast<int>(aiora::kOperatorCount))return;
 
         auto& project=aiora::ProjectCore::instance();
         bool updated=false;
