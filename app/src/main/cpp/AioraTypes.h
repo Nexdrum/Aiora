@@ -415,9 +415,15 @@ inline OperatorCurve initialUnisonCurve(float base=0.0f) noexcept {
     c.points[1]={120.0f,std::clamp(base,0.0f,1.0f)};
     return c;
 }
+inline OperatorModChannel initialPairMorphChannel() noexcept {
+    auto c=initialOperatorModChannel();
+    c.destination=OperatorModDestination::PairMorph;
+    return c;
+}
 struct OperatorPair {
     bool mix{true};
     float morph{0.0f};
+    OperatorModChannel mod{initialPairMorphChannel()};
 };
 inline std::array<Operator,kOperatorCount> initialOperators() noexcept {
     std::array<Operator,kOperatorCount> ops{};

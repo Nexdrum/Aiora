@@ -384,6 +384,7 @@ void SpectrachordVoice::start(int32_t id,const DspPatch& patch,int midi,float pr
     modActive_=true;velocityCurveActive_=automation_.velocity.count>0;
     bendSegment_=velocitySegment_=modSegment_=1;
     opResponseCache_={};
+    pairResponseCache_={};
     filterResponseCache_={};
     ampResponseCache_={};
     modValue_=curveValue(automation_.mod,0,0);
@@ -658,22 +659,13 @@ float SpectrachordVoice::render() noexcept {
     std::array<float,kOperatorPairs> pairMorph{};
     for(size_t pair=0;pair<kOperatorPairs;++pair){
         if(P.pairs[pair].mix)continue;
-        float total=0.0f;
-        int count=0;
-        for(size_t i: {pair,pair+kOperatorPairs}){
-            const auto& op=P.ops[i];
-            if(!op.modChannelsConfigured)continue;
-            for(size_t ch=0;ch<op.modChannels.size();++ch){
-                const auto& route=op.modChannels[ch];
-                if(!route.enabled||route.destination!=OperatorModDestination::PairMorph)continue;
-                const auto& c=route.response;
-                const float input=c.source==2?keyMapValue_:(c.source==1?m:expressionV);
-                total+=clamp01(c.enabled&&c.count>=2?
-                    cachedResponse(c,clamp01(input),opResponseCache_[i][ch]):input);
-                ++count;
-            }
-        }
-        pairMorph[pair]=count?total/static_cast<float>(count):clamp01(P.pairs[pair].morph);
+        const auto& route=P.pairs[pair].mod;
+        const auto& c=route.response;
+        const float input=clamp01(c.source==2?keyMapValue_:(c.source==1?m:expressionV));
+        pairMorph[pair]=route.enabled?
+            clamp01(c.enabled&&c.count>=2?
+                cachedResponse(c,input,pairResponseCache_[pair]):input):
+            clamp01(P.pairs[pair].morph);
     }
     for(size_t i=0;i<kOperatorCount;++i){
         const auto&op=P.ops[i];if(!op.enabled)continue;

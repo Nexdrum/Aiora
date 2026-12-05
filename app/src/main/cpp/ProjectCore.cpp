@@ -176,7 +176,24 @@ bool ProjectCore::setSelectedOperatorPair(int pairIndex,bool mix,float morph){
     if(pairIndex<0||pairIndex>=static_cast<int>(kOperatorPairs)||!std::isfinite(morph))return false;
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();if(!p)return false;
-    p->pairs[static_cast<size_t>(pairIndex)]={mix,std::clamp(morph,0.0f,1.0f)};
+    auto& pair=p->pairs[static_cast<size_t>(pairIndex)];
+    pair.mix=mix;pair.morph=std::clamp(morph,0.0f,1.0f);
+    return true;
+}
+OperatorModChannel ProjectCore::selectedOperatorPairMod(int opIndex) const {
+    if(opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return initialPairMorphChannel();
+    std::scoped_lock lock(mutex_);
+    const auto* p=selectedPatchUnsafe();
+    return p?p->pairs[static_cast<size_t>(opIndex)%kOperatorPairs].mod:
+        initialPairMorphChannel();
+}
+bool ProjectCore::setSelectedOperatorPairMod(int opIndex,const OperatorModChannel& channel){
+    if(opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||
+       channel.response.count>kMaxOperatorPoints||channel.response.source>2||
+       channel.destination!=OperatorModDestination::PairMorph)return false;
+    std::scoped_lock lock(mutex_);
+    auto* p=selectedPatchUnsafe();if(!p)return false;
+    p->pairs[static_cast<size_t>(opIndex)%kOperatorPairs].mod=channel;
     return true;
 }
 bool ProjectCore::setSelectedOperatorCurve(int opIndex,int kind,const OperatorCurve& curve){
@@ -193,7 +210,7 @@ bool ProjectCore::setSelectedOperatorCurve(int opIndex,int kind,const OperatorCu
 bool ProjectCore::setSelectedOperatorModChannel(int opIndex,int slot,const OperatorModChannel& channel){
     if(opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||slot<0||slot>=6||
        channel.response.count>kMaxOperatorPoints||
-       static_cast<int>(channel.destination)>5||channel.response.source>2)
+       static_cast<int>(channel.destination)>4||channel.response.source>2)
         return false;
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();if(!p)return false;

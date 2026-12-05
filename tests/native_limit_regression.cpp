@@ -843,7 +843,14 @@ int main(){
     assert(again.ops[11].enabled&&again.ops[11].wave==Wave::Triangle);
     assert(std::fabs(again.ops[11].level-.31f)<.001f);
     assert(!again.pairs[5].mix&&std::fabs(again.pairs[5].morph-.72f)<.001f);
-    assert(again.ops[11].modChannels[0].destination==OperatorModDestination::PairMorph);
+    // First experimental format is migrated to one pair-owned route.
+    assert(again.pairs[5].mod.enabled);
+    assert(again.pairs[5].mod.destination==OperatorModDestination::PairMorph);
+    assert(again.pairs[5].mod.response.source==1);
+    assert(!again.ops[11].modChannels[0].enabled);
+    const auto pairJson=serializePatchJson(again);
+    assert(deserializePatchJson(pairJson,again,&error));
+    assert(serializePatchJson(again)==pairJson);
 
     // Pair crossfade endpoints must equal either independent layer;
     // Mix must retain the full contribution of both. M controls the pair
@@ -875,8 +882,7 @@ int main(){
         auto route=initialOperatorModChannel();
         route.enabled=true;route.destination=OperatorModDestination::PairMorph;
         route.response.enabled=false;route.response.source=1;
-        paired.ops[0].modChannelsConfigured=true;
-        paired.ops[0].modChannels[0]=route;
+        paired.pairs[0].mod=route;
         const auto mZero=renderPair(paired);
         float difference=0.0f,energy=0.0f;
         for(size_t i=0;i<a.size();++i){
@@ -897,6 +903,20 @@ int main(){
     const int drumTrack=drums.addTrack(true);
     assert(drumTrack>=0&&drums.padCount(drumTrack)>0);
     assert(drums.selectTrack(drumTrack));
+    auto shared=initialPairMorphChannel();
+    shared.enabled=true;shared.response.source=1;
+    shared.response.points[0].value=.23f;
+    assert(drums.setSelectedOperatorPairMod(0,shared));
+    assert(drums.selectedOperatorPairMod(6).response.points[0].value==.23f);
+    shared.response.points[0].value=.81f;
+    assert(drums.setSelectedOperatorPairMod(6,shared));
+    assert(drums.selectedOperatorPairMod(0).response.points[0].value==.81f);
+    assert(drums.setSelectedOperatorPair(0,false,.4f));
+    assert(drums.selectedOperatorPairMod(6).response.points[0].value==.81f);
+    assert(!drums.setSelectedOperatorModChannel(0,0,shared));
+    assert(!drums.selectedOperatorPairMod(1).enabled);
+    assert(drums.setSelectedOperatorPairMod(0,initialPairMorphChannel()));
+    assert(drums.setSelectedOperatorPair(0,true,0));
     assert(drums.addFxStage(false,FxType::Vastrel));
     assert(drums.addFxStage(false,FxType::Recurra,true));
     assert(drums.fxRack(false).count==1);

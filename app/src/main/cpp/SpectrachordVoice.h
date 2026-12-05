@@ -95,6 +95,7 @@ private:
     VoiceAutomation automation_{};
     size_t bendSegment_{1},velocitySegment_{1},modSegment_{1};
     std::array<std::array<ResponseCache,6>,kOperatorCount> opResponseCache_{};
+    std::array<ResponseCache,kOperatorPairs> pairResponseCache_{};
     std::array<ResponseCache,6> filterResponseCache_{};
     std::array<ResponseCache,3> ampResponseCache_{};
     std::array<PointEnvState,kOperatorCount> opVolume_{},opPitch_{},opMorphVolume_{},opMorphPitch_{};

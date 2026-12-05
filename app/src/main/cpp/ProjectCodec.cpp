@@ -480,7 +480,10 @@ void writePatch(Writer& w,const Patch& p){
     for(size_t i=0;i<p.pairs.size();++i){
         if(i)w.raw(",");
         w.raw("{\"mix\":");w.boolean(p.pairs[i].mix);
-        w.raw(",\"morph\":");w.number(p.pairs[i].morph);w.raw("}");
+        w.raw(",\"morph\":");w.number(p.pairs[i].morph);
+        w.raw(",\"mod\":{\"enabled\":");w.boolean(p.pairs[i].mod.enabled);
+        w.raw(",\"response\":");writeOperatorResponse(w,p.pairs[i].mod.response);
+        w.raw("}}");
     }
     w.raw("],\"filter\":{\"evolving\":");writeEvolvingFilter(w,p.filter.evolving);w.raw("}");
     w.raw(",\"peak\":{\"enabled\":");w.boolean(p.peak.enabled);
@@ -708,11 +711,30 @@ bool readPatch(const Json& src,Patch& p){
         readFloatArray(jo.get("harmPhase"),o.harmPhase);
         readFloatArray(jo.get("harmMutePhase"),o.harmMutePhase);
     }
+    std::array<bool,kOperatorPairs> explicitPairMod{};
     if(const auto* pairs=src.get("operatorPairs");pairs&&pairs->type==Json::Type::Array){
         for(size_t i=0;i<std::min(p.pairs.size(),pairs->array.size());++i){
             const auto& pair=pairs->array[i];
             p.pairs[i].mix=boolean(pair.get("mix"),true);
             p.pairs[i].morph=clampf(num(pair.get("morph"),0),0,1,0);
+            if(const auto* mod=pair.get("mod");mod&&mod->type==Json::Type::Object){
+                explicitPairMod[i]=true;
+                p.pairs[i].mod.enabled=boolean(mod->get("enabled"),false);
+                readOperatorResponse(mod->get("response"),p.pairs[i].mod.response);
+            }
+        }
+    }
+    // Migrate the first enabled route (A before B, slot order) from the
+    // initial experimental patch format. A pair now owns one shared route.
+    for(size_t i=0;i<p.ops.size();++i){
+        const size_t pair=i%kOperatorPairs;
+        for(auto& route:p.ops[i].modChannels){
+            if(route.destination!=OperatorModDestination::PairMorph)continue;
+            if(route.enabled&&!explicitPairMod[pair]){
+                p.pairs[pair].mod=route;
+                explicitPairMod[pair]=true;
+            }
+            route=initialOperatorModChannel();
         }
     }
     if(const Json* matrix=src.get("matrix");matrix&&matrix->type==Json::Type::Array){

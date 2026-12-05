@@ -524,7 +524,16 @@ struct OpSurface {
             case 6: return {x+(w-16)/3+8,y+132,(w-16)/3,45}; // fine cents
             case 12: return {x+2*((w-16)/3+8),y+132,(w-16)/3,45}; // phase degrees
             case 7: {const int n=5;const float ww=(w-(n-1)*6)/n;return {x+index*(ww+6),y+228,ww,52};}
-            case 8: {const float ww=(w-30)/6;return {x+index*(ww+6),y+288,ww,48};}
+            case 8: {
+                // The same 48px strip: two shadow rows, or seven Mod tabs.
+                if(page<4){
+                    const float ww=(w-30)/6;
+                    return {x+(index%6)*(ww+6),y+288+(index/6)*25,ww,23};
+                }
+                const int count=page==4?7:6;
+                const float ww=(w-(count-1)*6)/count;
+                return {x+index*(ww+6),y+288,ww,48};
+            }
             case 9: {
                 // Bound the graph from its ACTUAL top, not the preceding
                 // control row. The old height overran the viewport by 301px
@@ -592,8 +601,8 @@ struct OpSurface {
         // (for example when imported from an older patch). They must still
         // expose the same editable 0-to-100 response as a new operator.
         // Preserve the slot's enabled state, source and destination.
-        auto c=o.modChannelsConfigured?
-            o.modChannels[modSlot]:initialOperatorModChannel();
+        auto c=modSlot==6?ProjectCore::instance().selectedOperatorPairMod(op):
+            (o.modChannelsConfigured?o.modChannels[modSlot]:initialOperatorModChannel());
         if(c.response.count<2){
             c.response.count=2;
             c.response.points[0]={0.0f,0.0f};
@@ -605,7 +614,9 @@ struct OpSurface {
         return channel(o).response;
     }
     bool setChannel(OperatorModChannel c){
-        return ProjectCore::instance().setSelectedOperatorModChannel(op,modSlot,c);
+        auto& core=ProjectCore::instance();
+        return modSlot==6?core.setSelectedOperatorPairMod(op,c):
+            core.setSelectedOperatorModChannel(op,modSlot,c);
     }
     std::pair<float,float> position(const OperatorPoint&pt)const{
         auto r=rect(11);
@@ -697,17 +708,16 @@ struct OpSurface {
                 i==3?"P Morph":"Mod";
             text(tab,r,i==3?.77f:.9f,overlayColor(i==page?kBg:kWhite));
         }
-        for(int i=0;i<6;++i){
+        const int selectorCount=page<4?static_cast<int>(kOperatorCount):page==4?7:2;
+        for(int i=0;i<selectorCount;++i){
             auto r=rect(8,i);
-            if(page==5&&i>1)continue;
             const bool active=page==5?(harmonicView==i+1):
-                page==4?(modSlot==i):
-                (i+op/6*6!=op&&(shadows&(1u<<(i+op/6*6))));
+                page==4?(modSlot==i):(i!=op&&(shadows&(1u<<i)));
             button(r,active,true);
             const std::string name=page==5?(i?"Wave Morph":"Wave"):
-                page==4?("Mod "+std::to_string(i+1)):
-                ("OP"+std::to_string(i+1)+(op<6?"A":"B"));
-            text(name,r,.74f,overlayColor(active?kBg:kWhite));
+                page==4?(i==6?"AB":("Mod "+std::to_string(i+1))):
+                (std::to_string(i%6+1)+(i<6?"A":"B"));
+            text(name,r,.74f,overlayColor(active?kBg:(page<4&&i==op?kMuted:kWhite)));
         }
         auto graph=rect(9),plot=rect(11);
         ov.addRect({graph.x,graph.y,graph.w,graph.h},overlayColor(kRollBg));
@@ -740,13 +750,13 @@ struct OpSurface {
         }else if(page==4){
             for(int i=0;i<6;++i){
                 const auto r=modDestinationRect(i);
-                const bool active=static_cast<int>(channel(o).destination)==i;
+                const bool active=modSlot==6?i==5:static_cast<int>(channel(o).destination)==i;
                 button(r,active,true);
                 const char* label=i==0?"Vol":i==1?"Pitch":
                     i==2?"Morph":i==3?"P Morph":i==4?"W Morph":"AB Morph";
                 text(label,r,i==4?.69f:.77f,overlayColor(active?kBg:kWhite));
             }
-            ov.addText("Output 0-100%  /  Input V, M or K",
+            ov.addText(modSlot==6?"Shared A/B Morph  /  Input V, M or K":"Output 0-100%  /  Input V, M or K",
                 plot.x,plot.y-18,.8f,overlayColor(kMuted));
         }else{
             const Wave bank=harmonicView==2?effectiveWaveMorph(o):o.wave;
@@ -928,7 +938,7 @@ struct OpSurface {
             }
         };
         if(page<4){
-            for(int i=op/6*6;i<op/6*6+6;++i)if(i!=op&&(shadows&(1u<<i))){
+            for(int i=0;i<static_cast<int>(kOperatorCount);++i)if(i!=op&&(shadows&(1u<<i))){
                 const auto&so=p.ops[i];
                 const auto c=env(so);
                 paint(c.points.data(),c.count,true);
@@ -1091,15 +1101,17 @@ struct OpSurface {
             if(page==5)harmonicView=1;
             return true;
         }
-        for(int i=0;i<6;++i)if(rect(8,i).contains(x,y)){
-            if(page==5){
-                if(i<2)harmonicView=i+1;
-            }else if(page==4){
-                modSlot=i;selected=-1;
-            }else if(i+op/6*6!=op)shadows^=1u<<(i+op/6*6);
+        const int selectorCount=page<4?static_cast<int>(kOperatorCount):page==4?7:2;
+        for(int i=0;i<selectorCount;++i)if(rect(8,i).contains(x,y)){
+            if(page==5)harmonicView=i+1;
+            else if(page==4){modSlot=i;selected=-1;}
+            else if(i!=op)shadows^=1u<<i;
             return true;
         }
         if(page==4)for(int i=0;i<6;++i)if(modDestinationRect(i).contains(x,y)){
+            // AB is a dedicated shared editor, not a per-operator destination.
+            if(i==5){modSlot=6;selected=-1;return true;}
+            if(modSlot==6){modSlot=0;selected=-1;}
             auto c=channel(o);
             c.destination=static_cast<OperatorModDestination>(i);
             c.enabled=true;
