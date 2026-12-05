@@ -10,6 +10,14 @@ namespace aiora {
 namespace {
 constexpr float kPi=3.14159265358979323846f;
 constexpr float kTwoPi=6.28318530717958647692f;
+constexpr double kEtTwoPi=6.283185307179586476925286766559;
+double wrapEtPhase(double p) noexcept {
+    // ET branches run at less than twice the base rate. PM offset is
+    // bounded, so at most two subtractions/additions are required.
+    while(p>=kEtTwoPi)p-=kEtTwoPi;
+    while(p<0.0)p+=kEtTwoPi;
+    return p;
+}
 constexpr float kEps=1.0e-6f;
 constexpr float kWaveInteractionMaxIndex=4.0f;
 float noiseCell(uint32_t cell,uint32_t seed) noexcept {
@@ -82,6 +90,51 @@ void buildSpectralTables(SpectralWaveTables& tables,
             tables[level][sample]=spectrum[sample].real()*invN;
     }
 }
+// Build ET banks from the exact same expanded amplitudes, phases and
+// normalization as Natural. Partials that quantize to one bin are added
+// as complex coefficients (including cancellation), never averaged.
+SharedTemperedBank buildTemperedBank(const HarmonicBank& amplitudes,
+                                    const HarmonicBank& phases){
+    std::array<float,kSynthHarmonics> amp{},phase{};
+    extrapolateHarmonics(amplitudes,phases,amp,phase);
+    float normalization=0.0f;
+    for(float value:amp)normalization+=std::fabs(value);
+    normalization=std::max(1.0f,normalization);
+    constexpr size_t N=kWaveTableSamples;
+    constexpr float halfN=static_cast<float>(N)*0.5f;
+    constexpr float invN=1.0f/static_cast<float>(N);
+    std::array<std::array<std::complex<float>,kWaveTableLevels>,kEtPitchClasses> bins{};
+    auto bank=std::make_shared<TemperedSpectralBank>();
+    for(size_t i=0;i<kSynthHarmonics;++i){
+        const float amount=amp[i]/normalization;
+        if(amount<=0.0f)continue;
+        const unsigned semitones=kEtPartialSemitones[i];
+        const unsigned pc=semitones%12,octave=semitones/12;
+        const float angle=kTwoPi*phase[i];
+        bins[pc][octave]+=std::complex<float>(
+            halfN*amount*std::sin(angle),-halfN*amount*std::cos(angle));
+        bank->mask|=static_cast<uint16_t>(1u<<pc);
+    }
+    for(size_t pc=0;pc<kEtPitchClasses;++pc){
+        if(!(bank->mask&(1u<<pc)))continue;
+        auto tables=std::make_shared<SpectralWaveTables>();
+        for(size_t level=0;level<kWaveTableLevels;++level){
+            std::array<std::complex<float>,N> spectrum{};
+            const size_t limit=kSynthHarmonics>>level;
+            for(size_t octave=0;octave<kWaveTableLevels;++octave){
+                const size_t n=size_t{1}<<octave;
+                if(n>limit)break;
+                spectrum[n]=bins[pc][octave];
+                spectrum[N-n]=std::conj(spectrum[n]);
+            }
+            inverseFft(spectrum);
+            for(size_t sample=0;sample<N;++sample)
+                (*tables)[level][sample]=spectrum[sample].real()*invN;
+        }
+        bank->branches[pc]=std::move(tables);
+    }
+    return bank;
+}
 // Cache tables by *actual* authored amplitudes and phases, rather than by
 // patch name or note. This preserves exact morph-bank and preset semantics.
 struct SpectralKey {
@@ -134,6 +187,37 @@ SharedSpectralBank cachedSpectralBank(const HarmonicBank& amplitudes,
     cache.banks.emplace(std::move(key),prepared);
     return prepared;
 }
+SharedTemperedBank cachedTemperedBank(const HarmonicBank& amplitudes,
+                                      const HarmonicBank& phases){
+    SpectralKey key;
+    for(size_t i=0;i<kEditableHarmonics;++i){
+        key.bits[i]=std::bit_cast<uint32_t>(amplitudes[i]);
+        key.bits[i+kEditableHarmonics]=std::bit_cast<uint32_t>(phases[i]);
+    }
+    // Separate cache: identical coefficients in Natural and ET are not
+    // interchangeable. Retain ownership off the audio thread.
+    static std::mutex mutex;
+    static std::unordered_map<SpectralKey,SharedTemperedBank,SpectralKeyHash> banks;
+    std::scoped_lock lock(mutex);
+    if(const auto it=banks.find(key);it!=banks.end())return it->second;
+    constexpr size_t limit=32;
+    if(banks.size()>=limit){
+        for(auto it=banks.begin();it!=banks.end()&&banks.size()>=limit;){
+            if(it->second.use_count()==1)it=banks.erase(it);
+            else ++it;
+        }
+    }
+    auto bank=buildTemperedBank(amplitudes,phases);
+    banks.emplace(std::move(key),bank);
+    return bank;
+}
+SharedTemperedBank preparedTemperedBank(Wave wave,const HarmonicBank& amplitudes,
+                                      const HarmonicBank& phases,bool customAuthored){
+    if(isTextureWave(wave))return {};
+    return cachedTemperedBank(
+        wave==Wave::Custom&&customAuthored?amplitudes:presetWaveHarmonics(wave),
+        wave==Wave::Custom&&customAuthored?phases:presetWavePhases(wave));
+}
 SharedSpectralBank preparedTonalBank(Wave wave,
                                     const HarmonicBank& amplitudes,
                                     const HarmonicBank& phases,
@@ -151,12 +235,28 @@ void prepareDspPatchWaveforms(DspPatch& patch){
         if(!op.enabled)continue;
         auto& primary=patch.spectralBanks.primary[i];
         auto& alternate=patch.spectralBanks.alternate[i];
-        primary=preparedTonalBank(op.wave,op.harm,op.harmPhase,op.hasHarm);
-        const Wave alt=effectiveWaveMorph(op);
-        if(alt==op.wave&&!(alt==Wave::Custom&&op.hasHarmMute))
-            alternate=primary;
+        auto& primaryEt=patch.spectralBanks.primaryEt[i];
+        auto& alternateEt=patch.spectralBanks.alternateEt[i];
+        primary.reset();alternate.reset();primaryEt.reset();alternateEt.reset();
+        if(op.equalTempered)
+            primaryEt=preparedTemperedBank(op.wave,op.harm,op.harmPhase,op.hasHarm);
         else
-            alternate=preparedTonalBank(alt,op.harmMute,op.harmMutePhase,op.hasHarmMute);
+            primary=preparedTonalBank(op.wave,op.harm,op.harmPhase,op.hasHarm);
+        const Wave alt=effectiveWaveMorph(op);
+        const bool sameProfile=alt==op.wave&&!(alt==Wave::Custom&&op.hasHarmMute);
+        if(sameProfile&&op.equalTempered==op.equalTemperedMorph){
+            alternate=primary;alternateEt=primaryEt;
+        }else{
+            // If Wave 2 follows Wave 1's shape, retain its coefficients
+            // even when only the temperament differs.
+            const auto& amplitudes=sameProfile?op.harm:op.harmMute;
+            const auto& phases=sameProfile?op.harmPhase:op.harmMutePhase;
+            const bool authored=sameProfile?op.hasHarm:op.hasHarmMute;
+            if(op.equalTemperedMorph)
+                alternateEt=preparedTemperedBank(alt,amplitudes,phases,authored);
+            else
+                alternate=preparedTonalBank(alt,amplitudes,phases,authored);
+        }
     }
 }
 
@@ -417,6 +517,15 @@ void SpectrachordVoice::start(int32_t id,const DspPatch& patch,int midi,float pr
         }
     }
     morphPhase_=phase_;
+    etPhase_={};etMorphPhase_={};
+    for(size_t i=0;i<kOperatorCount;++i){
+        if(!patch_.spectralBanks.primaryEt[i]&&!patch_.spectralBanks.alternateEt[i])continue;
+        for(int u=0;u<2;++u)for(size_t pc=0;pc<kEtPitchClasses;++pc){
+            const double phase=wrapEtPhase(static_cast<double>(phase_[i][u])*kEtClassRatios[pc]);
+            etPhase_[i][u][pc]=phase;
+            etMorphPhase_[i][u][pc]=phase;
+        }
+    }
     constantQShape_=-1;
     if(patch_.filter.evolving.configured){
         // Two Q lanes with one unchanged shape do not require a per-sample
@@ -614,6 +723,31 @@ float SpectrachordVoice::waveSample(
     return a+(b-a)*fraction;
 }
 
+float SpectrachordVoice::temperedSample(const TemperedSpectralBank& bank,
+    const EtPhases& phases,float frequency,float phaseOffset) noexcept {
+    float sum=0.0f;
+    unsigned mask=bank.mask;
+    while(mask){
+        const unsigned pc=std::countr_zero(mask);
+        mask&=mask-1;
+        const double ratio=kEtClassRatios[pc];
+        const double angle=phaseOffset==0.0f?phases[pc]:
+            wrapEtPhase(phases[pc]+static_cast<double>(phaseOffset)*ratio);
+        sum+=waveSample(Wave::Custom,*bank.branches[pc],
+            static_cast<float>(angle),static_cast<float>(frequency*ratio));
+    }
+    return sum;
+}
+void SpectrachordVoice::advanceEtPhases(EtPhases& phases,uint16_t activeMask,
+    double delta) noexcept {
+    unsigned mask=activeMask;
+    while(mask){
+        const unsigned pc=std::countr_zero(mask);
+        mask&=mask-1;
+        phases[pc]=wrapEtPhase(phases[pc]+delta*kEtClassRatios[pc]);
+    }
+}
+
 float SpectrachordVoice::render() noexcept {
     if(!active_)return 0;
     if(autoRelease_&&elapsedSamples_>=gateSamples_)release();
@@ -752,11 +886,16 @@ float SpectrachordVoice::render() noexcept {
                     phaseOffset==0.0f?phase:wrapPhase(phase+phaseOffset),
                     frequency):0.0f;
             };
+            const auto& primaryEt=P.spectralBanks.primaryEt[i];
+            const auto& alternateEt=P.spectralBanks.alternateEt[i];
             const auto primary=[&](float hz,float offset,bool modulation)->float {
+                if(primaryEt)return temperedSample(*primaryEt,etPhase_[i][u],hz,offset);
                 return bankSample(op.wave,P.spectralBanks.primary[i],
                     op.texture,op.texturePitched,false,hz,ph,offset,modulation);
             };
             const auto secondary=[&](float hz,float phase)->float {
+                if(alternateEt)return temperedSample(*alternateEt,
+                    altRatio==1.0f?etPhase_[i][u]:etMorphPhase_[i][u],hz);
                 return bankSample(alternate,P.spectralBanks.alternate[i],
                     secondaryParams,secondaryPitched,true,hz,phase);
             };
@@ -774,7 +913,7 @@ float SpectrachordVoice::render() noexcept {
                             (isTextureWave(alternate)&&
                              (op.textureMorphPitched!=op.texturePitched||
                               alternate==Wave::TextureCustom))||
-                            altRatio!=1.0f;
+                            altRatio!=1.0f||primaryEt!=alternateEt;
                         if(distinct){
                             const float other=secondary(altFrequency,secondaryPhase);
                             sample+=(other-sample)*waveMorph;
@@ -820,6 +959,18 @@ float SpectrachordVoice::render() noexcept {
             ph=wrapPhase(ph+kTwoPi*phaseFrequency/sampleRate_);
             // Keep Wave 2 phase continuous even at zero morph depth.
             altPhase=wrapPhase(altPhase+kTwoPi*altFrequency/sampleRate_);
+            if(primaryEt||alternateEt){
+                // Both banks follow the original phase/ratio semantics,
+                // including signed FM frequency and unity-ratio sharing.
+                const uint16_t mainMask=static_cast<uint16_t>(
+                    (primaryEt?primaryEt->mask:0)|
+                    (alternateEt&&altRatio==1.0f?alternateEt->mask:0));
+                advanceEtPhases(etPhase_[i][u],mainMask,
+                    kEtTwoPi*static_cast<double>(phaseFrequency)/sampleRate_);
+                if(alternateEt&&altRatio!=1.0f)
+                    advanceEtPhases(etMorphPhase_[i][u],alternateEt->mask,
+                        kEtTwoPi*static_cast<double>(altFrequency)/sampleRate_);
+            }
         }
         // A localized 1 ms smoothstep removes the potential discontinuity
         // of a random nonzero phase at note-on. Existing operators retain

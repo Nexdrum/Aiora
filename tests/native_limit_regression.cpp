@@ -916,6 +916,73 @@ int main(){
         assert(difference>.01f&&energy>.01f);
     }
 
+    // Every one of the 128 partials must select the nearest 12EDO
+    // frequency. Generated even partials retain exact octave relationships.
+    for(size_t n=1;n<=kSynthHarmonics;++n){
+        const double expected=std::exp2(std::round(12.0*std::log2(static_cast<double>(n)))/12.0);
+        assert(std::fabs(temperedPartialRatio(n)-expected)<1e-10);
+        if(n<=kSynthHarmonics/2)
+            assert(temperedPartialRatio(2*n)==2.0*temperedPartialRatio(n));
+    }
+    {
+        Patch natural=makeDefaultPatch("Temperament");
+        auto& op=natural.ops[0];
+        op.wave=Wave::Custom;op.hasHarm=true;
+        op.harm.fill(0.0f);op.harm[4]=0.6f;
+        op.level=.5f;
+        // Compare actual oscillator output rather than only lookup values.
+        auto renderTone=[](const Patch& p){
+            SpectrachordVoice voice;voice.prepare(24000);
+            voice.start(941,toDspPatch(p),69,.8f,48000u,24000);
+            for(int i=0;i<4800;++i)voice.render();
+            std::vector<float> out(24000);
+            for(auto& sample:out){sample=voice.render();assert(std::isfinite(sample));}
+            return out;
+        };
+        auto magnitude=[](const std::vector<float>& pcm,double hz){
+            double real=0.0,imag=0.0;
+            for(size_t i=0;i<pcm.size();++i){
+                const double a=6.283185307179586*hz*static_cast<double>(i)/24000.0;
+                real+=pcm[i]*std::cos(a);imag+=pcm[i]*std::sin(a);
+            }
+            return std::hypot(real,imag)/pcm.size();
+        };
+        const double natHz=440.0*5.0,etHz=440.0*temperedPartialRatio(5);
+        const auto a=renderTone(natural);
+        auto tempered=natural;tempered.ops[0].equalTempered=true;
+        const auto b=renderTone(tempered);
+        assert(magnitude(a,natHz)>.001&&magnitude(a,natHz)>10*magnitude(a,etHz));
+        assert(magnitude(b,etHz)>.001&&magnitude(b,etHz)>10*magnitude(b,natHz));
+        assert(std::fabs(magnitude(a,natHz)-magnitude(b,etHz))<.01);
+        auto morph=natural;morph.ops[0].equalTemperedMorph=true;
+        auto route=initialOperatorModChannel();
+        route.enabled=true;route.destination=OperatorModDestination::WaveMorph;
+        route.response.points[0]={0.0f,1.0f};
+        route.response.points[1]={1.0f,1.0f};
+        morph.ops[0].modChannelsConfigured=true;morph.ops[0].modChannels[0]=route;
+        const auto c=renderTone(morph);
+        assert(magnitude(c,etHz)>.001&&magnitude(c,etHz)>10*magnitude(c,natHz));
+        // H22 and H23 both map to semitone 54. Opposite authored phases
+        // must cancel at that one frequency, not overwrite each other.
+        auto collision=natural;
+        collision.ops[0].equalTempered=true;
+        collision.ops[0].harm.fill(0.0f);
+        collision.ops[0].harm[21]=collision.ops[0].harm[22]=.5f;
+        collision.ops[0].harmPhase[22]=.5f;
+        assert(kEtPartialSemitones[21]==kEtPartialSemitones[22]);
+        const auto cancelled=renderTone(collision);
+        double energy=0.0;
+        for(float sample:cancelled)energy+=sample*sample;
+        assert(energy<1e-6);
+        tempered.ops[11].equalTemperedMorph=true;
+        Patch copy;
+        assert(deserializePatchJson(serializePatchJson(tempered),copy,&error));
+        assert(copy.ops[0].equalTempered&&!copy.ops[0].equalTemperedMorph);
+        assert(!copy.ops[11].equalTempered&&copy.ops[11].equalTemperedMorph);
+        assert(copy.ops[0].harm==tempered.ops[0].harm);
+        assert(copy.ops[0].harmPhase==tempered.ops[0].harmPhase);
+    }
+
     // FX selection on drum tracks must keep pad, kit, and song racks
     // independent and feed processed pad buses into the kit bus.
     auto& drums=ProjectCore::instance();

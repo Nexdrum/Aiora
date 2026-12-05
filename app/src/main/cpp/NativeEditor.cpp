@@ -545,7 +545,11 @@ struct OpSurface {
                 const float graphBottom=footerStart-72.0f;
                 return {x,graphTop,w,std::max(0.0f,graphBottom-graphTop)};
             } // graph ends inside editor, above its fixed patch footer
-            case 10:{auto r=rect(9);const float ww=(r.w-22)/4;return {r.x+4+index*(ww+6),r.y+3,ww,43};}
+            case 10:{
+                auto r=rect(9);const int count=page==5?5:4;
+                const float ww=(r.w-4-(count-1)*6)/count;
+                return {r.x+4+index*(ww+6),r.y+3,ww,43};
+            }
             case 11:{
                 auto r=rect(9);
                 return {r.x+42,r.y+57,std::max(0.0f,r.w-67),
@@ -799,6 +803,11 @@ struct OpSurface {
                     mode==0?"Amplitude":"Phase";
                 text(label,r,.73f,overlayColor(active?kBg:kWhite));
             }
+            const auto etRect=rect(10,4);
+            const bool et=harmonicView==2?o.equalTemperedMorph:o.equalTempered;
+            button(etRect,!texture&&et,true);
+            text(texture?"N/A":et?"ET":"Natural",etRect,.73f,
+                overlayColor(texture?kMuted:et?kBg:kWhite));
             ov.addText(texture?
                 (bank==Wave::TextureCustom?"Custom procedural texture controls":
                  "Texture: harmonic amplitudes and phases disabled"):
@@ -1143,6 +1152,12 @@ struct OpSurface {
             if(rect(10,3).contains(x,y))return true;
             const Wave bank=harmonicView==2?effectiveWaveMorph(o):o.wave;
             const bool morph=harmonicView==2;
+            if(rect(10,4).contains(x,y)){
+                if(!isTextureWave(bank))
+                    changed=core.setSelectedWaveTemperament(op,
+                        !(morph?o.equalTemperedMorph:o.equalTempered),morph);
+                return true;
+            }
             if(isTextureWave(bank)){
                 if(rect(10,0).contains(x,y)){
                     const bool pitched=morph&&o.waveMorphConfigured?

@@ -34,6 +34,26 @@ constexpr size_t kOperatorCount=kOperatorPairs*2;
 constexpr size_t kEditableHarmonics=64;
 constexpr size_t kSynthHarmonics=128;
 using HarmonicBank=std::array<float,kEditableHarmonics>;
+// Nearest 12EDO semitone of each authored/generated partial, indexed n-1.
+// octave extensions have exactly the same pitch class.
+constexpr size_t kEtPitchClasses=12;
+inline constexpr std::array<uint8_t,kSynthHarmonics> kEtPartialSemitones{{
+    0, 12, 19, 24, 28, 31, 34, 36, 38, 40, 42, 43, 44, 46, 47, 48,
+    49, 50, 51, 52, 53, 54, 54, 55, 56, 56, 57, 58, 58, 59, 59, 60,
+    61, 61, 62, 62, 63, 63, 63, 64, 64, 65, 65, 66, 66, 66, 67, 67,
+    67, 68, 68, 68, 69, 69, 69, 70, 70, 70, 71, 71, 71, 71, 72, 72,
+    72, 73, 73, 73, 73, 74, 74, 74, 74, 75, 75, 75, 75, 75, 76, 76,
+    76, 76, 77, 77, 77, 77, 77, 78, 78, 78, 78, 78, 78, 79, 79, 79,
+    79, 79, 80, 80, 80, 80, 80, 80, 81, 81, 81, 81, 81, 81, 82, 82,
+    82, 82, 82, 82, 82, 83, 83, 83, 83, 83, 83, 83, 84, 84, 84, 84
+}};
+inline constexpr std::array<double,kEtPitchClasses> kEtClassRatios{{
+    1.0000000000000000, 1.0594630943592953, 1.1224620483093730, 1.1892071150027210, 1.2599210498948732, 1.3348398541700344, 1.4142135623730951, 1.4983070768766815, 1.5874010519681994, 1.6817928305074290, 1.7817974362806785, 1.8877486253633868
+}};
+inline constexpr double temperedPartialRatio(size_t n) noexcept {
+    const unsigned semitones=kEtPartialSemitones[n-1];
+    return static_cast<double>(1u<<(semitones/12))*kEtClassRatios[semitones%12];
+}
 // One immutable bank is shared by any voices using identical harmonic data.
 // Expression, frequency and morph mixing remain calculated every sample.
 constexpr size_t kWaveTableSamples=512;
@@ -41,9 +61,18 @@ constexpr size_t kWaveTableLevels=8;
 using SpectralWaveTables=std::array<
     std::array<float,kWaveTableSamples>,kWaveTableLevels>;
 using SharedSpectralBank=std::shared_ptr<const SpectralWaveTables>;
+// Each pitch class is an independent periodic oscillator whose partials
+// occur at integer powers of two. The combined ET signal is not periodic
+// at the fundamental's period, so it must never use a single cycle.
+struct TemperedSpectralBank {
+    std::array<SharedSpectralBank,kEtPitchClasses> branches{};
+    uint16_t mask{0};
+};
+using SharedTemperedBank=std::shared_ptr<const TemperedSpectralBank>;
 struct PreparedSpectralBanks {
     std::array<SharedSpectralBank,kOperatorCount> primary{};
     std::array<SharedSpectralBank,kOperatorCount> alternate{};
+    std::array<SharedTemperedBank,kOperatorCount> primaryEt{},alternateEt{};
 };
 inline HarmonicBank presetWaveHarmonics(Wave wave) noexcept {
     HarmonicBank partials{};
@@ -194,6 +223,7 @@ struct Operator {
     Wave wave{Wave::Sine};
     Wave waveMorph{Wave::Sine};
     bool waveMorphConfigured{false};
+    bool equalTempered{false},equalTemperedMorph{false};
     WaveInteraction waveInteraction{WaveInteraction::CF};
     // Wave 2 has its own rate; unity retains the historical in-phase crossfade.
     float waveMorphRatio{1.0f};

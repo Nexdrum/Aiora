@@ -441,6 +441,8 @@ void writePatch(Writer& w,const Patch& p){
         if(o.waveMorphConfigured){
             w.raw(",\"waveMorph\":");w.string(waveName(o.waveMorph));
         }
+        if(o.equalTempered){w.raw(",\"equalTempered\":");w.boolean(true);}
+        if(o.equalTemperedMorph){w.raw(",\"equalTemperedMorph\":");w.boolean(true);}
         w.raw(",\"waveInteraction\":");w.number(static_cast<int>(o.waveInteraction));
         w.raw(",\"waveMorphRatio\":");w.number(o.waveMorphRatio);
         w.raw(",\"texturePitched\":");w.boolean(o.texturePitched);
@@ -661,6 +663,8 @@ bool readPatch(const Json& src,Patch& p){
             o.waveMorphConfigured=false;
             o.textureMorphPitched=o.texturePitched;
         }
+        o.equalTempered=boolean(jo.get("equalTempered"),false);
+        o.equalTemperedMorph=boolean(jo.get("equalTemperedMorph"),false);
         o.waveInteraction=static_cast<WaveInteraction>(
             clampi(num(jo.get("waveInteraction"),0),0,3,0));
         o.waveMorphRatio=clampf(

@@ -1002,6 +1002,15 @@ bool ProjectCore::setSelectedWaveMorphRatio(int opIndex,float ratio){
         std::clamp(ratio,0.125f,16.0f);
     return true;
 }
+bool ProjectCore::setSelectedWaveTemperament(int opIndex,bool equalTempered,bool morph){
+    std::scoped_lock lock(mutex_);
+    auto* p=selectedPatchUnsafe();
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;
+    auto& op=p->ops[static_cast<size_t>(opIndex)];
+    if(isTextureWave(morph?effectiveWaveMorph(op):op.wave))return false;
+    (morph?op.equalTemperedMorph:op.equalTempered)=equalTempered;
+    return true;
+}
 bool ProjectCore::setSelectedOperatorWave(int opIndex,Wave wave,bool morph){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();

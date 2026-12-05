@@ -79,6 +79,10 @@ private:
         bool modulatedCarrier=false,float nominalFrequency=115.0f) noexcept;
     float waveSample(Wave wave,const SpectralWaveTables& tables,
         float phase,float frequency) noexcept;
+    using EtPhases=std::array<double,kEtPitchClasses>;
+    float temperedSample(const TemperedSpectralBank& bank,const EtPhases& phases,
+        float frequency,float phaseOffset=0.0f) noexcept;
+    static void advanceEtPhases(EtPhases& phases,uint16_t mask,double delta) noexcept;
     bool active_{false};
     int32_t id_{-1};
     uint64_t age_{0};
@@ -111,6 +115,7 @@ private:
     std::array<std::array<float,2>,kOperatorCount> phase_{};
     // Wave 2 has an independent oscillator when a non-unity ratio is used.
     std::array<std::array<float,2>,kOperatorCount> morphPhase_{};
+    std::array<std::array<EtPhases,2>,kOperatorCount> etPhase_{},etMorphPhase_{};
     // Only FM/PM noise carriers need a time-addressable stochastic waveform.
     std::array<std::array<std::array<double,2>,2>,kOperatorCount> noiseCursor_{};
     std::array<float,kOperatorCount> lastOp_{};
