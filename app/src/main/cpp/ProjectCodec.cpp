@@ -481,7 +481,7 @@ void writePatch(Writer& w,const Patch& p){
         if(i)w.raw(",");
         w.raw("{\"mix\":");w.boolean(p.pairs[i].mix);
         w.raw(",\"morph\":");w.number(p.pairs[i].morph);
-        w.raw(",\"mod\":{\"enabled\":");w.boolean(p.pairs[i].mod.enabled);
+        w.raw(",\"pairMod\":{\"enabled\":");w.boolean(p.pairs[i].mod.enabled);
         w.raw(",\"response\":");writeOperatorResponse(w,p.pairs[i].mod.response);
         w.raw("}}");
     }
@@ -717,7 +717,7 @@ bool readPatch(const Json& src,Patch& p){
             const auto& pair=pairs->array[i];
             p.pairs[i].mix=boolean(pair.get("mix"),true);
             p.pairs[i].morph=clampf(num(pair.get("morph"),0),0,1,0);
-            if(const auto* mod=pair.get("mod");mod&&mod->type==Json::Type::Object){
+            if(const auto* mod=pair.get("pairMod");mod&&mod->type==Json::Type::Object){
                 explicitPairMod[i]=true;
                 p.pairs[i].mod.enabled=boolean(mod->get("enabled"),false);
                 readOperatorResponse(mod->get("response"),p.pairs[i].mod.response);

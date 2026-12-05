@@ -845,9 +845,10 @@ int main(){
     size_t search=legacyPairJson.find("\"operatorPairs\":[");
     assert(search!=std::string::npos);
     for(size_t i=0;i<kOperatorPairs;++i){
-        const size_t field=legacyPairJson.find(",\"mod\":{",search);
+        const size_t field=legacyPairJson.find(",\"pairMod\":{",search);
         assert(field!=std::string::npos);
-        size_t end=field+7;
+        size_t end=legacyPairJson.find('{',field);
+        assert(end!=std::string::npos);
         int depth=0;
         do{
             if(legacyPairJson[end]=='{')++depth;
