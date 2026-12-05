@@ -839,7 +839,26 @@ int main(){
     scratch.ops[11].modChannelsConfigured=true;
     scratch.ops[11].modChannels[0]=mod;
     scratch.ops[11].modChannels[0].destination=OperatorModDestination::PairMorph;
-    assert(deserializePatchJson(serializePatchJson(scratch),again,&error));
+    // Simulate a patch from the first A/B build, which serialized pairs
+    // with only mix/morph (and kept the route in an operator slot).
+    auto legacyPairJson=serializePatchJson(scratch);
+    size_t search=legacyPairJson.find("\"operatorPairs\":[");
+    assert(search!=std::string::npos);
+    for(size_t i=0;i<kOperatorPairs;++i){
+        const size_t field=legacyPairJson.find(",\"mod\":{",search);
+        assert(field!=std::string::npos);
+        size_t end=field+7;
+        int depth=0;
+        do{
+            if(legacyPairJson[end]=='{')++depth;
+            else if(legacyPairJson[end]=='}')--depth;
+            ++end;
+        }while(depth>0&&end<legacyPairJson.size());
+        assert(depth==0);
+        legacyPairJson.erase(field,end-field);
+        search=field;
+    }
+    assert(deserializePatchJson(legacyPairJson,again,&error));
     assert(again.ops[11].enabled&&again.ops[11].wave==Wave::Triangle);
     assert(std::fabs(again.ops[11].level-.31f)<.001f);
     assert(!again.pairs[5].mix&&std::fabs(again.pairs[5].morph-.72f)<.001f);
