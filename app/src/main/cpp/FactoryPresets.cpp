@@ -18,6 +18,12 @@ Patch makeDefaultPatch(const char* name){
         for(auto& channel:op.modChannels)channel.enabled=false;
         op.modChannelsConfigured=true;
     }
+    // New B layers must use the same canonical disabled response curves
+    // as the patch decoder. Empty response arrays would be expanded on
+    // import and make an untouched legacy kit change on its first save.
+    for(size_t i=kOperatorPairs;i<p.ops.size();++i)
+        for(auto& channel:p.ops[i].modChannels)
+            channel=initialOperatorModChannel();
     p.ops[0].enabled=true;
     p.ops[0].level=.9f;
     p.ops[0].wave=Wave::Sine;
