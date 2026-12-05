@@ -136,6 +136,7 @@ public:
     bool setFxStageEnabled(bool master,int index,bool enabled,bool drumMaster=false);
     bool setFxStageParameter(bool master,int index,int parameter,float value,bool drumMaster=false);
 
+    bool setSelectedOperatorPair(int pairIndex,bool mix,float morph);
     bool setSelectedOperatorEnabled(int opIndex, bool enabled);
     bool setSelectedOperatorRandomPhase(int opIndex, bool enabled);
     bool setSelectedOperatorRandomPhaseDegrees(int opIndex, float degrees);

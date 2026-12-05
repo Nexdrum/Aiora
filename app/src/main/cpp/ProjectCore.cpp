@@ -172,8 +172,15 @@ bool ProjectCore::replaceSelectedPatch(Patch patch){
     *target=std::move(patch);return true;
 }
 
+bool ProjectCore::setSelectedOperatorPair(int pairIndex,bool mix,float morph){
+    if(pairIndex<0||pairIndex>=static_cast<int>(kOperatorPairs)||!std::isfinite(morph))return false;
+    std::scoped_lock lock(mutex_);
+    auto* p=selectedPatchUnsafe();if(!p)return false;
+    p->pairs[static_cast<size_t>(pairIndex)]={mix,std::clamp(morph,0.0f,1.0f)};
+    return true;
+}
 bool ProjectCore::setSelectedOperatorCurve(int opIndex,int kind,const OperatorCurve& curve){
-    if(opIndex<0||opIndex>=6||kind<0||kind>3||curve.count>kMaxOperatorPoints)return false;
+    if(opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||kind<0||kind>3||curve.count>kMaxOperatorPoints)return false;
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();if(!p)return false;
     auto& op=p->ops[static_cast<size_t>(opIndex)];
@@ -184,9 +191,9 @@ bool ProjectCore::setSelectedOperatorCurve(int opIndex,int kind,const OperatorCu
     return true;
 }
 bool ProjectCore::setSelectedOperatorModChannel(int opIndex,int slot,const OperatorModChannel& channel){
-    if(opIndex<0||opIndex>=6||slot<0||slot>=6||
+    if(opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||slot<0||slot>=6||
        channel.response.count>kMaxOperatorPoints||
-       static_cast<int>(channel.destination)>4||channel.response.source>2)
+       static_cast<int>(channel.destination)>5||channel.response.source>2)
         return false;
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();if(!p)return false;
@@ -945,19 +952,19 @@ DspPatch ProjectCore::padDspPatch(int t,int p) const {std::scoped_lock lock(mute
 Fx ProjectCore::padFx(int t,int p) const {std::scoped_lock lock(mutex_);return validPad(t,p)?project_.tracks[t].pads[p].patch.fx:Fx{};}
 
 bool ProjectCore::setSelectedOperatorEnabled(int opIndex,bool enabled){
-    std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();if(!p||opIndex<0||opIndex>=6)return false;p->ops[opIndex].enabled=enabled;return true;
+    std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;p->ops[opIndex].enabled=enabled;return true;
 }
 bool ProjectCore::setSelectedOperatorRandomPhase(int opIndex,bool enabled){
     std::scoped_lock lock(mutex_);
     auto* patch=selectedPatchUnsafe();
-    if(!patch||opIndex<0||opIndex>=6)return false;
+    if(!patch||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;
     patch->ops[static_cast<size_t>(opIndex)].randomPhase=enabled;
     return true;
 }
 bool ProjectCore::setSelectedOperatorRandomPhaseDegrees(int opIndex,float degrees){
     std::scoped_lock lock(mutex_);
     auto* patch=selectedPatchUnsafe();
-    if(!patch||opIndex<0||opIndex>=6||!std::isfinite(degrees))return false;
+    if(!patch||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||!std::isfinite(degrees))return false;
     patch->ops[static_cast<size_t>(opIndex)].randomPhaseDegrees=
         std::clamp(degrees,0.0f,180.0f);
     return true;
@@ -965,7 +972,7 @@ bool ProjectCore::setSelectedOperatorRandomPhaseDegrees(int opIndex,float degree
 bool ProjectCore::setSelectedWaveInteraction(int opIndex,WaveInteraction mode){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||
        static_cast<int>(mode)<0||static_cast<int>(mode)>3)return false;
     p->ops[static_cast<size_t>(opIndex)].waveInteraction=mode;
     return true;
@@ -973,7 +980,7 @@ bool ProjectCore::setSelectedWaveInteraction(int opIndex,WaveInteraction mode){
 bool ProjectCore::setSelectedWaveMorphRatio(int opIndex,float ratio){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||!std::isfinite(ratio))return false;
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||!std::isfinite(ratio))return false;
     p->ops[static_cast<size_t>(opIndex)].waveMorphRatio=
         std::clamp(ratio,0.125f,16.0f);
     return true;
@@ -981,7 +988,7 @@ bool ProjectCore::setSelectedWaveMorphRatio(int opIndex,float ratio){
 bool ProjectCore::setSelectedOperatorWave(int opIndex,Wave wave,bool morph){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6)return false;
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;
     auto& op=p->ops[static_cast<size_t>(opIndex)];
     if(wave==Wave::Hiss)wave=Wave::Noise;
     if(morph){
@@ -1012,7 +1019,7 @@ bool ProjectCore::setSelectedOperatorWave(int opIndex,Wave wave,bool morph){
 bool ProjectCore::setSelectedTexturePitched(int opIndex,bool pitched,bool morph){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6)return false;
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;
     auto& o=p->ops[static_cast<size_t>(opIndex)];
     if(!isTextureWave(morph?effectiveWaveMorph(o):o.wave))return false;
     if(morph){
@@ -1027,7 +1034,7 @@ bool ProjectCore::setSelectedTexturePitched(int opIndex,bool pitched,bool morph)
 bool ProjectCore::setSelectedTextureParam(int opIndex,int parameter,float value,bool morph){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||parameter<0||parameter>=5||
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||parameter<0||parameter>=5||
        !std::isfinite(value))return false;
     auto& o=p->ops[static_cast<size_t>(opIndex)];
     if((morph?effectiveWaveMorph(o):o.wave)!=Wave::TextureCustom)return false;
@@ -1039,14 +1046,14 @@ bool ProjectCore::setSelectedTextureParam(int opIndex,int parameter,float value,
 bool ProjectCore::setSelectedTextureSource(int opIndex,int source,bool morph){
     std::scoped_lock lock(mutex_);
     auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||source<0||source>3)return false;
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||source<0||source>3)return false;
     auto& o=p->ops[static_cast<size_t>(opIndex)];
     if((morph?effectiveWaveMorph(o):o.wave)!=Wave::TextureCustom)return false;
     (morph?o.textureMorph:o.texture).source=static_cast<uint8_t>(source);
     return true;
 }
 bool ProjectCore::setSelectedOperatorParam(int opIndex,OperatorParam param,float value){
-    std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();if(!p||opIndex<0||opIndex>=6)return false;
+    std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount))return false;
     auto& op=p->ops[opIndex];const float v=clampOperatorParam(param,value);
     switch(param){
         case OperatorParam::Ratio:op.ratio=v;break;
@@ -1062,7 +1069,7 @@ bool ProjectCore::setSelectedOperatorParam(int opIndex,OperatorParam param,float
 }
 bool ProjectCore::setSelectedHarmonic(int opIndex,int partialIndex,float value,bool muted){
     std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||partialIndex<0||partialIndex>=static_cast<int>(kEditableHarmonics))return false;
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||partialIndex<0||partialIndex>=static_cast<int>(kEditableHarmonics))return false;
     auto& op=p->ops[opIndex];const float v=std::clamp(value,0.0f,1.0f);
     if(muted){
         if(isTextureWave(effectiveWaveMorph(op)))return false;
@@ -1085,7 +1092,7 @@ bool ProjectCore::setSelectedHarmonic(int opIndex,int partialIndex,float value,b
 }
 bool ProjectCore::setSelectedHarmonicPhase(int opIndex,int partialIndex,float value,bool muted){
     std::scoped_lock lock(mutex_);auto* p=selectedPatchUnsafe();
-    if(!p||opIndex<0||opIndex>=6||partialIndex<0||
+    if(!p||opIndex<0||opIndex>=static_cast<int>(kOperatorCount)||partialIndex<0||
        partialIndex>=static_cast<int>(kEditableHarmonics)||!std::isfinite(value))return false;
     auto& op=p->ops[opIndex];
     // Endpoints 0 and 1 are identical phases; retain 1 in the UI when set.

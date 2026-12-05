@@ -85,7 +85,7 @@ private:
     float sampleRate_{48000.0f};
     // Per-voice invariants. Dynamic B/V/M, pitch envelopes and filter controls
     // still advance independently for every rendered sample.
-    std::array<float,6> fixedSemitoneScale_{},fixedDetuneScale_{},fixedMorphRatio_{};
+    std::array<float,kOperatorCount> fixedSemitoneScale_{},fixedDetuneScale_{},fixedMorphRatio_{};
     int constantQShape_{-1};
     float fourMsSmoothing_{0.0f},peakSmoothing_{0.0f};
     int midi_{62};
@@ -94,10 +94,10 @@ private:
     DspPatch patch_{};
     VoiceAutomation automation_{};
     size_t bendSegment_{1},velocitySegment_{1},modSegment_{1};
-    std::array<std::array<ResponseCache,6>,6> opResponseCache_{};
+    std::array<std::array<ResponseCache,6>,kOperatorCount> opResponseCache_{};
     std::array<ResponseCache,6> filterResponseCache_{};
     std::array<ResponseCache,3> ampResponseCache_{};
-    std::array<PointEnvState,6> opVolume_{},opPitch_{},opMorphVolume_{},opMorphPitch_{};
+    std::array<PointEnvState,kOperatorCount> opVolume_{},opPitch_{},opMorphVolume_{},opMorphPitch_{};
     std::array<PointEnvState,6> filterTimeline_{};
     PointEnvState unisonTimeline_{},masterAmpTimeline_{};
     float unisonSmoothed_{0};
@@ -107,21 +107,21 @@ private:
     uint32_t slopeUpdateCounter_{0};
     float filterFrequencySmoothed_{1000.0f},filterGainSmoothed_{0.0f},filterQSmoothed_{.5f};
     std::array<float,3> filterShapeSmoothed_{{0,1,0}};
-    std::array<std::array<float,2>,6> phase_{};
+    std::array<std::array<float,2>,kOperatorCount> phase_{};
     // Wave 2 has an independent oscillator when a non-unity ratio is used.
-    std::array<std::array<float,2>,6> morphPhase_{};
+    std::array<std::array<float,2>,kOperatorCount> morphPhase_{};
     // Only FM/PM noise carriers need a time-addressable stochastic waveform.
-    std::array<std::array<std::array<double,2>,2>,6> noiseCursor_{};
-    std::array<float,6> lastOp_{};
+    std::array<std::array<std::array<double,2>,2>,kOperatorCount> noiseCursor_{};
+    std::array<float,kOperatorCount> lastOp_{};
     // Immutable band-limited cycles are referenced through patch_.
     // Voice start performs no FFT and copies no waveform samples.
-    std::array<std::array<float,2>,6> hissState_{};
+    std::array<std::array<float,2>,kOperatorCount> hissState_{};
     struct TextureState {
         float phase{0},held{0},filtered{0},ring{0},color{0};
         float pmPrevious{0};
     };
     // Independent primary/morph procedural generators; no audio allocations.
-    std::array<std::array<std::array<TextureState,2>,2>,6> textureState_{};
+    std::array<std::array<std::array<TextureState,2>,2>,kOperatorCount> textureState_{};
     Biquad peak_{};
     float peakCenterSmoothed_{220.0f},peakQSmoothed_{1.0f},peakGainSmoothed_{0.0f};
     bool peakReady_{false};

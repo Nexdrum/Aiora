@@ -29,6 +29,8 @@ inline constexpr std::array<const char*,5> kTextureLabels{
     "Noise","Grain","Rasp","Clang","Custom"};
 // Single source of truth for selectable operator waveforms and their menu names.
 // 64 authored harmonics per bank, extended to 128 during wavetable construction.
+constexpr size_t kOperatorPairs=6;
+constexpr size_t kOperatorCount=kOperatorPairs*2;
 constexpr size_t kEditableHarmonics=64;
 constexpr size_t kSynthHarmonics=128;
 using HarmonicBank=std::array<float,kEditableHarmonics>;
@@ -40,8 +42,8 @@ using SpectralWaveTables=std::array<
     std::array<float,kWaveTableSamples>,kWaveTableLevels>;
 using SharedSpectralBank=std::shared_ptr<const SpectralWaveTables>;
 struct PreparedSpectralBanks {
-    std::array<SharedSpectralBank,6> primary{};
-    std::array<SharedSpectralBank,6> alternate{};
+    std::array<SharedSpectralBank,kOperatorCount> primary{};
+    std::array<SharedSpectralBank,kOperatorCount> alternate{};
 };
 inline HarmonicBank presetWaveHarmonics(Wave wave) noexcept {
     HarmonicBank partials{};
@@ -121,7 +123,7 @@ struct OperatorResponse {
     bool enabled{false};
 };
 enum class OperatorModDestination : uint8_t {
-    Vol=0, Pitch=1, Morph=2, PitchMorph=3, WaveMorph=4
+    Vol=0, Pitch=1, Morph=2, PitchMorph=3, WaveMorph=4, PairMorph=5
 };
 struct OperatorModChannel {
     OperatorResponse response{};
@@ -413,9 +415,19 @@ inline OperatorCurve initialUnisonCurve(float base=0.0f) noexcept {
     c.points[1]={120.0f,std::clamp(base,0.0f,1.0f)};
     return c;
 }
+struct OperatorPair {
+    bool mix{true};
+    float morph{0.0f};
+};
+inline std::array<Operator,kOperatorCount> initialOperators() noexcept {
+    std::array<Operator,kOperatorCount> ops{};
+    for(size_t i=kOperatorPairs;i<ops.size();++i)ops[i].enabled=false;
+    return ops;
+}
 struct Patch {
     std::string name{"Spectrachord Init"};
-    std::array<Operator,6> ops{}; std::array<std::array<float,6>,6> matrix{};
+    std::array<Operator,kOperatorCount> ops=initialOperators();
+    std::array<OperatorPair,kOperatorPairs> pairs{}; std::array<std::array<float,6>,6> matrix{};
     Filter filter{}; PeakFilter peak{}; Lfo lfo{}; Fx fx{};
     float unison{0},octave{0},volume{0.8f};
     OperatorCurve unisonCurve{};
@@ -430,7 +442,8 @@ struct Patch {
 struct DspPatch {
     int32_t keyMapLow{0},keyMapHigh{127};
     PreparedSpectralBanks spectralBanks{};
-    std::array<Operator,6> ops{}; std::array<std::array<float,6>,6> matrix{};
+    std::array<Operator,kOperatorCount> ops=initialOperators();
+    std::array<OperatorPair,kOperatorPairs> pairs{}; std::array<std::array<float,6>,6> matrix{};
     Filter filter{}; PeakFilter peak{}; Lfo lfo{}; Fx fx{};
     float unison{0},octave{0},volume{0.8f};
     OperatorCurve unisonCurve{};
@@ -449,7 +462,7 @@ void prepareDspPatchWaveforms(DspPatch& patch);
 
 inline DspPatch toDspPatch(const Patch& p) {
     DspPatch d;
-    d.ops=p.ops;d.matrix=p.matrix;d.filter=p.filter;d.peak=p.peak;
+    d.ops=p.ops;d.pairs=p.pairs;d.matrix=p.matrix;d.filter=p.filter;d.peak=p.peak;
     d.keyMapLow=p.keyMapLow;d.keyMapHigh=p.keyMapHigh;
     d.lfo=p.lfo;d.fx=p.fx;d.unison=p.unison;
     d.unisonCurve=p.unisonCurve;d.masterAmpCurve=p.masterAmpCurve;

@@ -471,15 +471,16 @@ struct OpSurface {
     unsigned shadows{0};
     float downX{0},downY{0},lastY{0};
     bool moved{false},panning{false},changed{false};
-    std::array<std::array<float,4>,6> scroll{};
-    std::array<std::array<float,2>,6> harmonicScroll{};
+    std::array<std::array<float,4>,kOperatorCount> scroll{};
+    std::array<std::array<float,2>,kOperatorCount> harmonicScroll{};
     // Independent volume and pitch timelines for each operator.
     // The scale factors are relative to the original 320 px per second.
     // Default to 8x for fine transient editing.
-    std::array<std::array<uint8_t,4>,6> zoom{{
-        {{4,4,4,4}},{{4,4,4,4}},{{4,4,4,4}},
-        {{4,4,4,4}},{{4,4,4,4}},{{4,4,4,4}}
-    }};
+    std::array<std::array<uint8_t,4>,kOperatorCount> zoom=[]{
+        std::array<std::array<uint8_t,4>,kOperatorCount> result{};
+        for(auto& row:result)row.fill(4);
+        return result;
+    }();
     static constexpr std::array<float,6> kTimeZoomFactors{
         0.5f,1.0f,2.0f,4.0f,8.0f,16.0f
     };
@@ -513,7 +514,7 @@ struct OpSurface {
         // The Synth page owns the fixed tab strip; no legacy header is needed here.
         const float y=view.y+12;
         switch(row){
-            case 0: {const float ww=(w-25)/6;return {x+index*(ww+5),y,ww,54};}
+            case 0: {const float ww=(w-25)/6;return {x+(index%6)*(ww+5),y+(index/6)*28,ww,26};}
             // Wider power/phase region makes both side-by-side buttons legible.
             case 1: return {x,y+64,w*.31f,60}; // waveform
             case 2: return {x+w*.31f+6,y+64,w*.20f-6,60}; // ratio
@@ -522,13 +523,13 @@ struct OpSurface {
             case 5: return {x,y+132,(w-16)/3,45}; // level
             case 6: return {x+(w-16)/3+8,y+132,(w-16)/3,45}; // fine cents
             case 12: return {x+2*((w-16)/3+8),y+132,(w-16)/3,45}; // phase degrees
-            case 7: {const int n=5;const float ww=(w-(n-1)*6)/n;return {x+index*(ww+6),y+184,ww,52};}
-            case 8: {const float ww=(w-30)/6;return {x+index*(ww+6),y+244,ww,48};}
+            case 7: {const int n=5;const float ww=(w-(n-1)*6)/n;return {x+index*(ww+6),y+228,ww,52};}
+            case 8: {const float ww=(w-30)/6;return {x+index*(ww+6),y+288,ww,48};}
             case 9: {
                 // Bound the graph from its ACTUAL top, not the preceding
                 // control row. The old height overran the viewport by 301px
                 // and drew Mod endpoints into Android's navigation region.
-                const float graphTop=y+301.0f;
+                const float graphTop=y+345.0f;
                 const float footerStart=view.y+view.h-63.0f;
                 // Keep the patch-file label and buttons clear of the graph,
                 // while preserving as much vertical editing space as fits.
@@ -541,6 +542,8 @@ struct OpSurface {
                 return {r.x+42,r.y+57,std::max(0.0f,r.w-67),
                     std::max(0.0f,r.h-78)};
             }
+            case 17: return {x,y+184,w*.29f,38};
+            case 18: return {x+w*.29f+6,y+184,w*.71f-6,38};
             case 14:{ // Both selectors share the Wave / Morph row.
                 const auto first=rect(8,2),last=rect(8,5);
                 return {first.x,first.y,last.x+last.w-first.x,first.h};
@@ -561,7 +564,7 @@ struct OpSurface {
     }
     Rect modDestinationRect(int index)const {
         const auto graph=rect(9);
-        const float w=(graph.w-28.0f)/5.0f;
+        const float w=(graph.w-33.0f)/6.0f;
         return {graph.x+4.0f+index*(w+5.0f),graph.y+3.0f,w,43.0f};
     }
     float harmonicRowHeight()const{return std::max(104.0f,rect(11).h*.25f);}
@@ -628,9 +631,18 @@ struct OpSurface {
         auto button=[&](Rect r,bool active,bool purple=false){
             ov.addRect({r.x,r.y,r.w,r.h},overlayColor(active?(purple?kPurple:kCyan):kButton));
         };
-        for(int i=0;i<6;++i){
+        for(int i=0;i<static_cast<int>(kOperatorCount);++i){
             auto r=rect(0,i);button(r,i==op);
-            text("OP"+std::to_string(i+1),r,.84f,overlayColor(i==op?kBg:kWhite));
+            text(std::to_string(i%6+1)+(i<6?"A":"B"),r,.84f,overlayColor(i==op?kBg:kWhite));
+        }
+        const auto& pair=p.pairs[op%6];
+        button(rect(17),!pair.mix,true);
+        text(pair.mix?"AB MIX":"AB MORPH",rect(17),.73f,overlayColor(pair.mix?kWhite:kBg));
+        {
+            const auto r=rect(18);button(r,false);
+            ov.addText("A/B "+std::to_string(static_cast<int>(std::round(pair.morph*100)))+"%",r.x+6,r.y+5,.72f,overlayColor(kWhite));
+            ov.addRect({r.x+8,r.y+26,r.w-16,5},overlayColor(kMuted));
+            ov.addRect({r.x+8,r.y+26,(r.w-16)*pair.morph,5},overlayColor(kPurple));
         }
         auto field=[&](Rect r,std::string_view label,std::string value){
             ov.addRect({r.x,r.y,r.w,r.h},overlayColor(kButton));
@@ -690,11 +702,11 @@ struct OpSurface {
             if(page==5&&i>1)continue;
             const bool active=page==5?(harmonicView==i+1):
                 page==4?(modSlot==i):
-                (i!=op&&(shadows&(1u<<i)));
+                (i+op/6*6!=op&&(shadows&(1u<<(i+op/6*6))));
             button(r,active,true);
             const std::string name=page==5?(i?"Wave Morph":"Wave"):
                 page==4?("Mod "+std::to_string(i+1)):
-                ("OP"+std::to_string(i+1));
+                ("OP"+std::to_string(i+1)+(op<6?"A":"B"));
             text(name,r,.74f,overlayColor(active?kBg:kWhite));
         }
         auto graph=rect(9),plot=rect(11);
@@ -726,12 +738,12 @@ struct OpSurface {
             ov.addText(pitchPage(page)?"-12          0           +12 ST":"0              Volume            100%",
                 plot.x,plot.y-18,.8f,overlayColor(kMuted));
         }else if(page==4){
-            for(int i=0;i<5;++i){
+            for(int i=0;i<6;++i){
                 const auto r=modDestinationRect(i);
                 const bool active=static_cast<int>(channel(o).destination)==i;
                 button(r,active,true);
                 const char* label=i==0?"Vol":i==1?"Pitch":
-                    i==2?"Morph":i==3?"P Morph":"W Morph";
+                    i==2?"Morph":i==3?"P Morph":i==4?"W Morph":"AB Morph";
                 text(label,r,i==4?.69f:.77f,overlayColor(active?kBg:kWhite));
             }
             ov.addText("Output 0-100%  /  Input V, M or K",
@@ -916,7 +928,7 @@ struct OpSurface {
             }
         };
         if(page<4){
-            for(int i=0;i<6;++i)if(i!=op&&(shadows&(1u<<i))){
+            for(int i=op/6*6;i<op/6*6+6;++i)if(i!=op&&(shadows&(1u<<i))){
                 const auto&so=p.ops[i];
                 const auto c=env(so);
                 paint(c.points.data(),c.count,true);
@@ -1043,9 +1055,16 @@ struct OpSurface {
     bool down(float x,float y){
         downX=x;downY=lastY=y;started=std::chrono::steady_clock::now();
         moved=panning=changed=false;drag=-1;bend=-1;
-        for(int i=0;i<6;++i)if(rect(0,i).contains(x,y)){op=i;selected=-1;return true;}
+        for(int i=0;i<static_cast<int>(kOperatorCount);++i)if(rect(0,i).contains(x,y)){op=i;selected=-1;return true;}
         auto&core=ProjectCore::instance();
-        const auto o=core.selectedPatch().ops[op];
+        const auto patch=core.selectedPatch();
+        const auto o=patch.ops[op];
+        const auto pair=patch.pairs[op%6];
+        if(rect(17).contains(x,y)){
+            changed=core.setSelectedOperatorPair(op%6,!pair.mix,pair.morph);
+            return true;
+        }
+        if(rect(18).contains(x,y)){drag=-13;return move(x,y);}
         custom=o.wave==Wave::Custom;
         if(rect(1).contains(x,y)){
             page=5;harmonicView=1;selected=-1;return true;
@@ -1077,10 +1096,10 @@ struct OpSurface {
                 if(i<2)harmonicView=i+1;
             }else if(page==4){
                 modSlot=i;selected=-1;
-            }else if(i!=op)shadows^=1u<<i;
+            }else if(i+op/6*6!=op)shadows^=1u<<(i+op/6*6);
             return true;
         }
-        if(page==4)for(int i=0;i<5;++i)if(modDestinationRect(i).contains(x,y)){
+        if(page==4)for(int i=0;i<6;++i)if(modDestinationRect(i).contains(x,y)){
             auto c=channel(o);
             c.destination=static_cast<OperatorModDestination>(i);
             c.enabled=true;
@@ -1195,6 +1214,12 @@ struct OpSurface {
         drag=-2;return true;
     }
     bool move(float x,float y){
+        if(drag==-13){
+            const auto r=rect(18);
+            const float v=std::clamp((x-r.x-8.0f)/std::max(1.0f,r.w-16.0f),0.0f,1.0f);
+            changed=ProjectCore::instance().setSelectedOperatorPair(op%6,false,v)||changed;
+            return true;
+        }
         if(operator_drag::isTexture(drag)){
             const int param=operator_drag::textureIndex(drag);
             const auto r=rect(11);
@@ -2479,7 +2504,7 @@ bool NativeEditor::openDropdownAt(
            (!tonal&&selected==Wave::Hiss&&i==0))active=i;
     }
     ui.openDropdown(tonal?DropdownKind::Wave:DropdownKind::Texture,
-        index+(morph?6:0),anchor(tonal?waveRect:textureRect),active,
+        index+(morph?static_cast<int>(kOperatorCount):0),anchor(tonal?waveRect:textureRect),active,
         std::move(labels));
     return true;
 }
@@ -2493,20 +2518,20 @@ bool NativeEditor::applyDropdownChoice(const DropdownChoice& choice){
             fxRackNewType_=kAvailableFxTypes[static_cast<size_t>(choice.option)];
             return false;
         case DropdownKind::WaveInteraction:
-            if(choice.context<0||choice.context>=6||
+            if(choice.context<0||choice.context>=static_cast<int>(kOperatorCount)||
                choice.option<0||choice.option>=4)return false;
             return project.setSelectedWaveInteraction(choice.context,
                 static_cast<WaveInteraction>(choice.option));
         case DropdownKind::Wave:
         case DropdownKind::Texture:
-            if(choice.context<0||choice.context>=12||choice.option<0||
+            if(choice.context<0||choice.context>=static_cast<int>(2*kOperatorCount)||choice.option<0||
                choice.option>=5)return false;
             return project.setSelectedOperatorWave(
-                choice.context%6,
+                choice.context%static_cast<int>(kOperatorCount),
                 choice.kind==DropdownKind::Wave?
                     kTonalWaves[static_cast<size_t>(choice.option)]:
                     kTextureWaves[static_cast<size_t>(choice.option)],
-                choice.context>=6);
+                choice.context>=static_cast<int>(kOperatorCount));
 
         case DropdownKind::LfoTarget:
             if(choice.option<0||choice.option>=4)return false;

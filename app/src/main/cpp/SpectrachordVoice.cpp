@@ -398,7 +398,7 @@ void SpectrachordVoice::start(int32_t id,const DspPatch& patch,int midi,float pr
     phase_={};morphPhase_={};noiseCursor_={};lastOp_={};lfoPhase_=0;lfoAge_=0;peak_.reset();peakReady_=false;
     // Tables were generated once off the audio callback during patch
     // preparation. Here only per-note phase state is initialized.
-    for(size_t i=0;i<6;++i){
+    for(size_t i=0;i<kOperatorCount;++i){
         const auto& o=patch_.ops[i];
         if(!o.enabled||!o.randomPhase||o.randomPhaseDegrees<=0.0f||
            isTextureWave(o.wave))continue;
@@ -446,7 +446,7 @@ void SpectrachordVoice::start(int32_t id,const DspPatch& patch,int midi,float pr
     // has independent state; ordinary Noise always remains raw white noise.
     for(auto& pair:hissState_)pair.fill(0.0f);
     textureState_={};
-    for(size_t i=0;i<6;++i){
+    for(size_t i=0;i<kOperatorCount;++i){
         opVolume_[i].reset(patch_.ops[i].volumeCurve);
         opPitch_[i].reset(patch_.ops[i].pitchCurve);
         opMorphVolume_[i].reset(patch_.ops[i].volumeMorphCurve);
@@ -456,7 +456,7 @@ void SpectrachordVoice::start(int32_t id,const DspPatch& patch,int midi,float pr
 void SpectrachordVoice::release() noexcept {
     if(!active_)return;
     autoRelease_=false;
-    for(size_t i=0;i<6;++i){
+    for(size_t i=0;i<kOperatorCount;++i){
         opVolume_[i].noteOff();opPitch_[i].noteOff();
         opMorphVolume_[i].noteOff();opMorphPitch_[i].noteOff();
     }
@@ -655,7 +655,27 @@ float SpectrachordVoice::render() noexcept {
     // A brief beater-driven membrane sweep settles at the unchanged note fundamental.
     const float maxHz=sampleRate_*0.49f;
     float sum=0.0f;
-    for(size_t i=0;i<6;++i){
+    std::array<float,kOperatorPairs> pairMorph{};
+    for(size_t pair=0;pair<kOperatorPairs;++pair){
+        if(P.pairs[pair].mix)continue;
+        float total=0.0f;
+        int count=0;
+        for(size_t i: {pair,pair+kOperatorPairs}){
+            const auto& op=P.ops[i];
+            if(!op.modChannelsConfigured)continue;
+            for(size_t ch=0;ch<op.modChannels.size();++ch){
+                const auto& route=op.modChannels[ch];
+                if(!route.enabled||route.destination!=OperatorModDestination::PairMorph)continue;
+                const auto& c=route.response;
+                const float input=c.source==2?keyMapValue_:(c.source==1?m:expressionV);
+                total+=clamp01(c.enabled&&c.count>=2?
+                    cachedResponse(c,clamp01(input),opResponseCache_[i][ch]):input);
+                ++count;
+            }
+        }
+        pairMorph[pair]=count?total/static_cast<float>(count):clamp01(P.pairs[pair].morph);
+    }
+    for(size_t i=0;i<kOperatorCount;++i){
         const auto&op=P.ops[i];if(!op.enabled)continue;
         const float primaryVol=opVolume_[i].next(sampleRate_);
         const float primaryPitch=op.pitchCurve.enabled&&op.pitchCurve.count>1
@@ -819,7 +839,10 @@ float SpectrachordVoice::render() noexcept {
                 std::max(1.0f,sampleRate_*.001f),0.0f,1.0f);
             opSum*=t*t*(3.0f-2.0f*t);
         }
-        sum+=opSum/(dynamicUnison?1.0f+unison:static_cast<float>(uniCount))*level;
+        const size_t pair=i%kOperatorPairs;
+        const float pairGain=P.pairs[pair].mix?1.0f:
+            (i<kOperatorPairs?1.0f-pairMorph[pair]:pairMorph[pair]);
+        sum+=opSum/(dynamicUnison?1.0f+unison:static_cast<float>(uniCount))*level*pairGain;
     }
     // A separate, optional bell EQ runs once per voice, BEFORE the primary
     // subtractive filter. Pitch tracking uses the known MIDI fundamental,
@@ -1010,7 +1033,7 @@ float SpectrachordVoice::render() noexcept {
         }
     }
     bool anyOperatorAlive=false;
-    for(size_t i=0;i<6;++i){
+    for(size_t i=0;i<kOperatorCount;++i){
         if(!P.ops[i].enabled||P.ops[i].level<=0)continue;
         const bool primaryCustom=P.ops[i].volumeCurve.enabled&&P.ops[i].volumeCurve.count>1;
         const bool altCustom=P.ops[i].volumeMorphCurve.enabled&&P.ops[i].volumeMorphCurve.count>1;

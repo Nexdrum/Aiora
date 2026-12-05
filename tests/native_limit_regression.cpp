@@ -514,7 +514,7 @@ int main(){
         assert(deserializePatchJson(
             readAudition(cymbalPatches[static_cast<size_t>(i)]),
             candidate,&readError));
-        assert(candidate.ops.size()==6);
+        assert(candidate.ops.size()==kOperatorCount);
         for(int op=2;op<6;++op){
             const auto& voice=candidate.ops[static_cast<size_t>(op)];
             assert(voice.wave==Wave::TextureCustom);
@@ -831,6 +831,19 @@ int main(){
     assert(again.ops[0].modChannels[0].response.source==1);
     assert(again.filter.evolving.configured);
     assert(again.masterAmpCurve.enabled);
+    assert(again.ops.size()==kOperatorCount);
+    for(size_t i=kOperatorPairs;i<kOperatorCount;++i)assert(!again.ops[i].enabled);
+    scratch.ops[11].enabled=true;scratch.ops[11].level=.31f;
+    scratch.ops[11].wave=Wave::Triangle;
+    scratch.pairs[5]={false,.72f};
+    scratch.ops[11].modChannelsConfigured=true;
+    scratch.ops[11].modChannels[0]=mod;
+    scratch.ops[11].modChannels[0].destination=OperatorModDestination::PairMorph;
+    assert(deserializePatchJson(serializePatchJson(scratch),again,&error));
+    assert(again.ops[11].enabled&&again.ops[11].wave==Wave::Triangle);
+    assert(std::fabs(again.ops[11].level-.31f)<.001f);
+    assert(!again.pairs[5].mix&&std::fabs(again.pairs[5].morph-.72f)<.001f);
+    assert(again.ops[11].modChannels[0].destination==OperatorModDestination::PairMorph);
 
     // FX selection on drum tracks must keep pad, kit, and song racks
     // independent and feed processed pad buses into the kit bus.

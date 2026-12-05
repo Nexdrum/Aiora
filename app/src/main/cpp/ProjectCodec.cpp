@@ -476,6 +476,12 @@ void writePatch(Writer& w,const Patch& p){
         w.raw("}");
     }
     // Legacy FM matrices are accepted on import, but no longer emitted.
+    w.raw("],\"operatorPairs\":[");
+    for(size_t i=0;i<p.pairs.size();++i){
+        if(i)w.raw(",");
+        w.raw("{\"mix\":");w.boolean(p.pairs[i].mix);
+        w.raw(",\"morph\":");w.number(p.pairs[i].morph);w.raw("}");
+    }
     w.raw("],\"filter\":{\"evolving\":");writeEvolvingFilter(w,p.filter.evolving);w.raw("}");
     w.raw(",\"peak\":{\"enabled\":");w.boolean(p.peak.enabled);
     w.raw(",\"followNote\":");w.boolean(p.peak.followNote);
@@ -626,10 +632,10 @@ void readEvolvingFilter(const Json* j,EvolvingFilter& e){
 bool readPatch(const Json& src,Patch& p){
     if(src.type!=Json::Type::Object)return false;
     const Json* ops=src.get("ops");
-    if(!ops||ops->type!=Json::Type::Array||ops->array.size()!=6)return false;
+    if(!ops||ops->type!=Json::Type::Array||(ops->array.size()!=kOperatorPairs&&ops->array.size()!=kOperatorCount))return false;
     p=makeFactoryPatch(FactoryPreset::SpectrachordInit);
     p.name=str(src.get("name"),"Imported");
-    for(size_t i=0;i<6;++i){
+    for(size_t i=0;i<ops->array.size();++i){
         const auto& jo=ops->array[i];if(jo.type!=Json::Type::Object)continue;auto& o=p.ops[i];
         o.enabled=boolean(jo.get("enabled"),o.enabled);
         o.randomPhase=boolean(jo.get("randomPhase"),false);
@@ -691,7 +697,7 @@ bool readPatch(const Json& src,Patch& p){
                 auto& channel=o.modChannels[m];
                 channel.enabled=boolean(raw.get("enabled"),false);
                 channel.destination=static_cast<OperatorModDestination>(
-                    clampi(num(raw.get("destination"),0),0,4,0));
+                    clampi(num(raw.get("destination"),0),0,5,0));
                 readOperatorResponse(raw.get("response"),channel.response);
             }
         }
@@ -701,6 +707,13 @@ bool readPatch(const Json& src,Patch& p){
         // preserves their original authored sine-series alignment.
         readFloatArray(jo.get("harmPhase"),o.harmPhase);
         readFloatArray(jo.get("harmMutePhase"),o.harmMutePhase);
+    }
+    if(const auto* pairs=src.get("operatorPairs");pairs&&pairs->type==Json::Type::Array){
+        for(size_t i=0;i<std::min(p.pairs.size(),pairs->array.size());++i){
+            const auto& pair=pairs->array[i];
+            p.pairs[i].mix=boolean(pair.get("mix"),true);
+            p.pairs[i].morph=clampf(num(pair.get("morph"),0),0,1,0);
+        }
     }
     if(const Json* matrix=src.get("matrix");matrix&&matrix->type==Json::Type::Array){
         for(size_t r=0;r<std::min<size_t>(6,matrix->array.size());++r)if(matrix->array[r].type==Json::Type::Array)
