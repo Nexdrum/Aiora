@@ -3,7 +3,7 @@
 
 namespace aiora::operator_drag {
 // Point drags use nonnegative IDs, -1/-2 are idle/empty graph,
-// and -10..-12 are operator sliders. Keep the two wave-edit
+// and -10..-13 are operator sliders. Keep the two wave-edit
 // control banks disjoint, including overtones 51..55.
 inline constexpr int harmonicBase=-50;
 inline constexpr int textureBase=-200;
@@ -21,5 +21,5 @@ constexpr int harmonicIndex(int id) noexcept {return harmonicBase-id;}
 constexpr int textureIndex(int id) noexcept {return textureBase-id;}
 static_assert(harmonicBase-harmonicCount+1>textureBase,
     "Harmonic and texture drag IDs must not overlap");
-static_assert(harmonicBase<-12,"Wave targets must not overlap operator sliders");
+static_assert(harmonicBase<-13,"Wave targets must not overlap operator sliders");
 }

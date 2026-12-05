@@ -845,6 +845,51 @@ int main(){
     assert(!again.pairs[5].mix&&std::fabs(again.pairs[5].morph-.72f)<.001f);
     assert(again.ops[11].modChannels[0].destination==OperatorModDestination::PairMorph);
 
+    // Pair crossfade endpoints must equal either independent layer;
+    // Mix must retain the full contribution of both. M controls the pair
+    // without replacing either layer's own WaveMorph destination.
+    {
+        Patch paired=makeDefaultPatch("Pair regression");
+        paired.ops[0].level=.25f;
+        paired.ops[6]=paired.ops[0];
+        paired.ops[6].wave=Wave::Triangle;
+        paired.ops[6].ratio=2.0f;
+        auto renderPair=[](const Patch& p){
+            SpectrachordVoice voice;
+            voice.prepare(24000);
+            voice.start(931,toDspPatch(p),60,.8f,4800u,24000);
+            std::array<float,1024> samples{};
+            for(auto& s:samples){s=voice.render();assert(std::isfinite(s));}
+            return samples;
+        };
+        auto soloA=paired;soloA.ops[6].enabled=false;
+        auto soloB=paired;soloB.ops[0].enabled=false;
+        const auto a=renderPair(soloA),b=renderPair(soloB);
+        const auto mixed=renderPair(paired);
+        paired.pairs[0]={false,0.0f};
+        const auto atA=renderPair(paired);
+        paired.pairs[0].morph=1.0f;
+        const auto atB=renderPair(paired);
+        paired.pairs[0].morph=.5f;
+        const auto middle=renderPair(paired);
+        auto route=initialOperatorModChannel();
+        route.enabled=true;route.destination=OperatorModDestination::PairMorph;
+        route.response.enabled=false;route.response.source=1;
+        paired.ops[0].modChannelsConfigured=true;
+        paired.ops[0].modChannels[0]=route;
+        const auto mZero=renderPair(paired);
+        float difference=0.0f,energy=0.0f;
+        for(size_t i=0;i<a.size();++i){
+            assert(std::fabs(atA[i]-a[i])<1e-6f);
+            assert(std::fabs(atB[i]-b[i])<1e-6f);
+            assert(std::fabs(mZero[i]-a[i])<1e-6f);
+            assert(std::fabs(middle[i]-.5f*mixed[i])<1e-5f);
+            difference+=std::fabs(a[i]-b[i]);
+            energy+=std::fabs(b[i]);
+        }
+        assert(difference>.01f&&energy>.01f);
+    }
+
     // FX selection on drum tracks must keep pad, kit, and song racks
     // independent and feed processed pad buses into the kit bus.
     auto& drums=ProjectCore::instance();
